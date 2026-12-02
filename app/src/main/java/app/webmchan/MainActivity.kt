@@ -1766,7 +1766,7 @@ private fun LogPanel(
         pauseRequest == PauseRequest.AFTER -> "Will pause when this video has finished."
         else -> null
     }
-    LogBubble(BatchRunner.notes, header = if (busy) status else null, live = live)
+    LogBubble(BatchRunner.notes, BatchRunner.scrollback, header = if (busy) status else null, live = live)
     if (lines.isNotEmpty()) {
         // 3 lines tall (64 when expanded): the line height below times the lines, plus the padding.
         val logBoxHeight = with(LocalDensity.current) { (14.sp * (if (expanded) 64 else 3)).toDp() } + 20.dp

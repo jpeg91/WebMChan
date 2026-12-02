@@ -264,6 +264,15 @@ object Converter {
     /** A [Settings.maxDurationSec] of this means no length limit. The Custom option uses it; board targets carry their own limit. */
     const val NO_LENGTH_LIMIT = 0
 
+    /**
+     * When pass 2 is re-checked against the time guessed at the start (see [TimeEstimate]), and how far off
+     * the guess has to be at each point to say something: wider early on, while the reading is still noisy,
+     * then narrower once there's enough of the pass behind it that a real difference in speed (rather than
+     * a slow first few seconds) is the likely explanation. Runs fresh on every attempt, a new guess and all,
+     * since a retried attempt can genuinely run at a different speed (not just a different bitrate).
+     */
+    private val PREDICTION_CHECKPOINTS = listOf(0.25 to 0.30, 0.35 to 0.30, 0.50 to 0.15, 0.70 to 0.15)
+
     /** Stands in for "no limit" in sums: far longer than any video (about 31 years). */
     private const val UNLIMITED_SEC = 1.0e9
 
@@ -984,7 +993,11 @@ object Converter {
             var pendingAttention = false
             var estimatedPass2Sec = 0.0
             var pass1WallSec = 0.0
-            var revisionDone = false
+            // How many of PREDICTION_CHECKPOINTS have already been checked this attempt, and the projection
+            // last spoken about (so a second checkpoint doesn't repeat a number the person has already seen).
+            // Both reset at the top of every attempt, alongside pass2StartMs.
+            var checkpointsChecked = 0
+            var lastSpokenProjection = 0.0
             var pass2StartMs = 0L
 
             // Carried from one attempt to the next, for the audio analysis (see below).
@@ -1273,13 +1286,24 @@ object Converter {
                             frac.toFloat(),
                             "Attempt $attempt/$maxAttempts, pass 2/2: encoding (${height}p, ${vKbps} kbps)"
                         )
-                        // One correction to the time guessed at the start, a quarter of the way through (by then
-                        // the speed ffmpeg reports is close to the final one; the first seconds read far too fast).
-                        if (!revisionDone && estimatedPass2Sec > 0.0 && frac >= 0.25) {
-                            revisionDone = true
+                        // Corrections to the time guessed at the start of this attempt, at a few points through
+                        // pass 2 (see PREDICTION_CHECKPOINTS). The first seconds of a pass read far too fast, so
+                        // nothing is checked before 25%; later checkpoints use a narrower band, since more of the
+                        // pass behind them makes a real difference in speed (not just noise) the likely story.
+                        // A loop, not a single check: a short clip can have so few stats callbacks that frac
+                        // jumps straight past more than one checkpoint between them, and none should be missed.
+                        while (estimatedPass2Sec > 0.0 && checkpointsChecked < PREDICTION_CHECKPOINTS.size &&
+                            frac >= PREDICTION_CHECKPOINTS[checkpointsChecked].first
+                        ) {
+                            val (_, band) = PREDICTION_CHECKPOINTS[checkpointsChecked]
+                            checkpointsChecked++
                             val projected = (android.os.SystemClock.elapsedRealtime() - pass2StartMs) / 1000.0 / frac * 1.1
-                            val ratio = projected / estimatedPass2Sec
-                            if (ratio > 1.3 || ratio < 0.7) onNote(TimeEstimate.revisedMessage(projected, ratio > 1.0, best), false)
+                            val against = if (lastSpokenProjection > 0.0) lastSpokenProjection else estimatedPass2Sec
+                            val ratio = projected / against
+                            if (ratio > 1.0 + band || ratio < 1.0 - band) {
+                                onNote(TimeEstimate.revisedMessage(projected, ratio > 1.0, best), false)
+                                lastSpokenProjection = projected
+                            }
                         }
                     }
                 }
@@ -1329,18 +1353,17 @@ object Converter {
                         )
                     }
                 }
-                if (attempt == 1) {
-                    val reused = pass1.isValidFor(pass1Key)
-                    // Quality and Best quality only: Fastest (and the Speed setting) have no timings behind them.
-                    if (best || (!settings.fastest && !settings.fastEncode)) {
-                        val outFps = (if (reduceFps) fpsCap.toDouble() else src.fps).let { if (it > 0.0) it else 30.0 }
-                        val aspect = if (src.height > 0) src.width.toDouble() / src.height else 16.0 / 9.0
-                        val est = TimeEstimate.estimate(settings.useVp9, best, duration * outFps, height.toDouble() * height * aspect)
-                        estimatedPass2Sec = est.pass2Sec
-                        onNote(TimeEstimate.message(est, best, reused), false)
-                    } else if (reused) {
-                        onNote("The first pass is already done from an earlier run, so I'm skipping it.", false)
-                    }
+                // Quality and Best quality only: Fastest (and the Speed setting) have no timings behind them. The
+                // estimate itself is recomputed every attempt (it feeds this attempt's own checkpoints above), even
+                // though the opening line that comes with it is only spoken once, on attempt 1.
+                if (best || (!settings.fastest && !settings.fastEncode)) {
+                    val outFps = (if (reduceFps) fpsCap.toDouble() else src.fps).let { if (it > 0.0) it else 30.0 }
+                    val aspect = if (src.height > 0) src.width.toDouble() / src.height else 16.0 / 9.0
+                    val est = TimeEstimate.estimate(settings.useVp9, best, duration * outFps, height.toDouble() * height * aspect)
+                    estimatedPass2Sec = est.pass2Sec
+                    if (attempt == 1) onNote(TimeEstimate.message(est, best, pass1.isValidFor(pass1Key)), false)
+                } else if (attempt == 1 && pass1.isValidFor(pass1Key)) {
+                    onNote("The first pass is already done from an earlier run, so I'm skipping it.", false)
                 }
                 if (pass1.isValidFor(pass1Key)) {
                     onLog("-- pass 1/2: skipped, the analysis already made for this video at these picture settings is reused (only the bitrate changed)")
@@ -1382,6 +1405,10 @@ object Converter {
                         (if (audioHz > 0) listOf("-ar", audioHz.toString()) else emptyList())
                 } else listOf("-an")
                 pass2StartMs = android.os.SystemClock.elapsedRealtime()
+                // A fresh run of the checkpoints for this attempt: a retry can genuinely run at a different
+                // speed (a different bitrate, or the phone throttling further in), not just reuse attempt 1's.
+                checkpointsChecked = 0
+                lastSpokenProjection = 0.0
                 // A long wait is starting (pass 2 is the long part): worth saying the phone can be put down.
                 if (attempt == 1 && estimatedPass2Sec > 0.0 && (best || estimatedPass2Sec > 120.0)) onNote(NoteText.LOCK_SCREEN, false)
                 val pass2Cmd = common + listOf("-pass", "2") + audioArgs + listOf("-f", "webm", out.absolutePath)

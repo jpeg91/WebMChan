@@ -10,6 +10,12 @@ import kotlin.math.roundToInt
  */
 data class UserNote(val text: String, val attention: Boolean = false)
 
+/** One line in the speech bubble's scrollback (see [BatchRunner.scrollback]): a note, or a heading marking where a new video's messages begin. */
+sealed class ScrollbackEntry {
+    data class VideoStart(val label: String) : ScrollbackEntry()
+    data class Note(val text: String, val attention: Boolean) : ScrollbackEntry()
+}
+
 /** Small helpers for writing the numbers in a note. */
 object NoteText {
     /**

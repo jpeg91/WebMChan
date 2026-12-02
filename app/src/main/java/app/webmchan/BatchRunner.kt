@@ -290,6 +290,15 @@ object BatchRunner {
         private set
     private val notesLock = Any()
 
+    /**
+     * The last [MAX_SCROLLBACK] messages across every video converted this app session, for the speech bubble's
+     * "earlier messages" popup. Unlike [notes] this is never cleared between videos (it survives a new batch
+     * starting, and only goes away when the app does), and it spans every video, not just the one converting now.
+     */
+    var scrollback by mutableStateOf<List<ScrollbackEntry>>(emptyList())
+        private set
+    private const val MAX_SCROLLBACK = 50
+
     private var lockNoteShownThisRun = false
 
     private fun addNote(text: String, attention: Boolean) {
@@ -301,11 +310,35 @@ object BatchRunner {
             shown = "You can lock the screen or leave the app while this runs." +
                 if (notifying) " A notification shows progress." else ""
         }
-        synchronized(notesLock) { notes = (notes + UserNote(shown, attention)).takeLast(200) }
+        synchronized(notesLock) {
+            notes = (notes + UserNote(shown, attention)).takeLast(200)
+            scrollback = trimScrollback(scrollback + ScrollbackEntry.Note(shown, attention))
+        }
     }
 
     private fun clearNotes() {
         synchronized(notesLock) { notes = emptyList() }
+    }
+
+    /** Marks where a new video's messages start in the scrollback, with a short line saying which video it is. */
+    private fun beginScrollbackVideo(label: String) {
+        synchronized(notesLock) { scrollback = trimScrollback(scrollback + ScrollbackEntry.VideoStart(label)) }
+    }
+
+    /** Keeps the newest [MAX_SCROLLBACK] notes (and whichever video headings still introduce one of them). */
+    private fun trimScrollback(entries: List<ScrollbackEntry>): List<ScrollbackEntry> {
+        var count = 0
+        var cutoff = 0
+        for (i in entries.indices.reversed()) {
+            if (entries[i] is ScrollbackEntry.Note) {
+                count++
+                if (count == MAX_SCROLLBACK) {
+                    cutoff = i
+                    break
+                }
+            }
+        }
+        return entries.subList(cutoff, entries.size)
     }
 
     /**
@@ -1804,6 +1837,7 @@ object BatchRunner {
                 // From here to the end of this video, everything logged is kept for the Log page.
                 logBuffer.beginCapture()
                 clearNotes()
+                beginScrollbackVideo("${pos()}: ${item.name}")
 
                 // Videos longer than the target's limit are split into consecutive parts rather
                 // than cut off, each converted and saved on its own. The video is divided evenly

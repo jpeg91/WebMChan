@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.AlertDialog
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -48,11 +50,12 @@ import androidx.compose.ui.unit.sp
 
 /**
  * The speech bubble above the log: the app telling the person, in plain words, what is going on. It
- * shows the latest message; tapping it opens a small window listing the earlier ones for this video.
- * A message that wants a second look is amber. Nothing is drawn until there is a message.
+ * shows the latest message; tapping it opens a window listing earlier messages, across every video
+ * converted this session, not just this one (see [ScrollbackWindow]). A message that wants a second
+ * look is amber. Nothing is drawn until there is a message.
  */
 @Composable
-fun LogBubble(notes: List<UserNote>, header: String? = null, live: String? = null) {
+fun LogBubble(notes: List<UserNote>, scrollback: List<ScrollbackEntry>, header: String? = null, live: String? = null) {
     val hasHeader = !header.isNullOrBlank()
     if (notes.isEmpty() && !hasHeader && live == null) return
     val last = notes.lastOrNull()
@@ -62,7 +65,6 @@ fun LogBubble(notes: List<UserNote>, header: String? = null, live: String? = nul
     val edge = if (attention) P5.Amber else P5.Line
     val fill = if (attention) P5.Amber.copy(alpha = 0.16f) else P5.Panel
     val message = live ?: last?.text
-    val earlier = if (live != null) notes.size else notes.size - 1
     // The two messages before the current one, oldest first (the live text, if any, stands in for the latest note).
     val previous = (if (live != null) notes else notes.dropLast(1)).takeLast(2).map { it.text }
     // With 4 or more messages in all, a row of dots above says there are still older ones.
@@ -74,13 +76,17 @@ fun LogBubble(notes: List<UserNote>, header: String? = null, live: String? = nul
                 .clip(shape)
                 .background(fill)
                 .border(1.5.dp, edge, shape)
-                .clickable(enabled = notes.isNotEmpty()) { open = true }
+                .clickable(enabled = scrollback.isNotEmpty()) { open = true }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Column {
-                // Where the run is up to ("Video 2/5: attempt 1/7..."): smaller and greyed, above the message.
+                // Where the run is up to ("Video 2/5: attempt 1/7..."): smaller, greyed and underlined, above the message.
                 if (hasHeader) {
-                    Text(header!!, style = MaterialTheme.typography.bodySmall, color = P5.Grey)
+                    Text(
+                        header!!,
+                        style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
+                        color = P5.Grey,
+                    )
                 }
                 // Older messages, greyed and getting smaller the older they are (oldest at the top).
                 if (showDots) {
@@ -110,14 +116,6 @@ fun LogBubble(notes: List<UserNote>, header: String? = null, live: String? = nul
                         modifier = Modifier.padding(top = if (hasHeader || previous.isNotEmpty() || showDots) 4.dp else 0.dp),
                     )
                 }
-                if (earlier > 0) {
-                    Text(
-                        "Tap for earlier messages ($earlier)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = P5.GreyDim,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
             }
         }
         // The tail, pointing down at the log the message comes from.
@@ -131,7 +129,7 @@ fun LogBubble(notes: List<UserNote>, header: String? = null, live: String? = nul
             drawPath(tail, edge)
         }
     }
-    if (open) NotesWindow(notes) { open = false }
+    if (open) ScrollbackWindow(scrollback) { open = false }
 }
 
 /** Small icon buttons for the corner of the log: copy, and bigger / smaller. Drawn here, so no icon library is needed. */
@@ -191,12 +189,15 @@ private fun LogIconBox(label: String, onClick: () -> Unit, draw: androidx.compos
     }
 }
 
-/** The earlier messages for this video, oldest first, scrolled to the newest. */
+/**
+ * The last [BatchRunner.scrollback] messages, oldest first and scrolled to the newest, spanning every video
+ * converted this session. A thin line and a small heading mark where each new video's messages begin.
+ */
 @Composable
-private fun NotesWindow(notes: List<UserNote>, onClose: () -> Unit) {
+private fun ScrollbackWindow(entries: List<ScrollbackEntry>, onClose: () -> Unit) {
     val listState = rememberLazyListState()
-    LaunchedEffect(notes.size) {
-        if (notes.isNotEmpty()) listState.scrollToItem(notes.lastIndex)
+    LaunchedEffect(entries.size) {
+        if (entries.isNotEmpty()) listState.scrollToItem(entries.lastIndex)
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -211,7 +212,23 @@ private fun NotesWindow(notes: List<UserNote>, onClose: () -> Unit) {
                 modifier = Modifier.heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(notes.size) { i -> NoteRow(notes[i]) }
+                itemsIndexed(entries) { i, entry ->
+                    when (entry) {
+                        is ScrollbackEntry.VideoStart -> Column {
+                            if (i > 0) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp)
+                                        .height(1.dp)
+                                        .background(P5.Line),
+                                )
+                            }
+                            Text(entry.label, style = MaterialTheme.typography.labelSmall, color = P5.Grey)
+                        }
+                        is ScrollbackEntry.Note -> NoteRow(UserNote(entry.text, entry.attention))
+                    }
+                }
             }
         },
         confirmButton = { P5Button("Close", onClick = onClose) },
