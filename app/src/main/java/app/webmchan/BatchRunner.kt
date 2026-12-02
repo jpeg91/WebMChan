@@ -314,6 +314,7 @@ object BatchRunner {
             notes = (notes + UserNote(shown, attention)).takeLast(200)
             scrollback = trimScrollback(scrollback + ScrollbackEntry.Note(shown, attention))
         }
+        persistScrollback()
     }
 
     private fun clearNotes() {
@@ -323,6 +324,14 @@ object BatchRunner {
     /** Marks where a new video's messages start in the scrollback, with a short line saying which video it is. */
     private fun beginScrollbackVideo(label: String) {
         synchronized(notesLock) { scrollback = trimScrollback(scrollback + ScrollbackEntry.VideoStart(label)) }
+        persistScrollback()
+    }
+
+    /** Writes the scrollback to storage (in the background), so it survives the app being closed or killed. */
+    private fun persistScrollback() {
+        val ctx = appContext ?: return
+        val entries = scrollback
+        writer.execute { ScrollbackStore.save(ctx, entries) }
     }
 
     /** Keeps the newest [MAX_SCROLLBACK] notes (and whichever video headings still introduce one of them). */
@@ -421,6 +430,9 @@ object BatchRunner {
 
         // The History page's saved cards.
         history.addAll(HistoryStore.load(appCtx))
+
+        // The speech bubble's scrollback, across however many app runs it's spanned.
+        scrollback = ScrollbackStore.load(appCtx)
 
         val loaded = BatchStore.load(appCtx) ?: run {
             cleanOrphanCopies(appCtx)
@@ -892,8 +904,10 @@ object BatchRunner {
         notice = null
         logBuffer.clear { logLines = it }
         clearNotes()
+        scrollback = emptyList()
         persist()
         persistHistory()
+        persistScrollback()
         app.webmchan.battle.BattleStore.clear(appCtx)
         writer.execute { ConversionLogStore.save(appCtx, emptyList()) }
         // Settings: the save location first (that lets go of the folder's lasting grant), then every
