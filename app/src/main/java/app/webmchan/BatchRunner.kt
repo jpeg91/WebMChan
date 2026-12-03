@@ -537,6 +537,12 @@ object BatchRunner {
         false
     }
 
+    /** How long a conversion took, for the Finished card's detail text: "42 s" or "4 min 12 s". */
+    private fun formatElapsed(ms: Long): String {
+        val total = (ms / 1000).coerceAtLeast(0)
+        return if (total < 60) "$total s" else "${total / 60} min ${total % 60} s"
+    }
+
     /**
      * After a restore: check each queued source can still be read (re-probing any that never got
      * probed), and that each finished file is still there.
@@ -2046,12 +2052,16 @@ object BatchRunner {
                                 // The name the file really got (a clash adds "(1)"), for the Finished card's title.
                                 val savedName = withContext(Dispatchers.IO) { OutputStorage.fileName(ctx, saved.uri) } ?: outName
                                 val mb = String.format(Locale.US, "%.2f", res.bytes / 1048576.0)
+                                val pctOfLimit = res.bytes * 100.0 / settings.limitBytes
                                 val detail = buildString {
-                                    if (item.isAudio) append("Done: $mb MB, sound at ${res.audioKbps} kbps, picture ${res.height}p.\n")
-                                    else append("Done: $mb MB, ${res.height}p, ${res.videoKbps} kbps video.\n")
+                                    if (item.isAudio) append("Done: $mb MB (${NoteText.pct(pctOfLimit)} of the limit), sound at ${res.audioKbps} kbps, picture ${res.height}p.\n")
+                                    else append("Done: $mb MB (${NoteText.pct(pctOfLimit)} of the limit), ${res.height}p, ${res.videoKbps} kbps video.\n")
                                     append(saved.message)
                                     if (res.audioDropped) append("\nSource had no audio.")
-                                    if (res.attempts > 1) append("\nTook ${res.attempts} attempts to fit the size limit.")
+                                    append(
+                                        "\nTook ${formatElapsed(convMillis)}" +
+                                            (if (res.attempts > 1) " across ${res.attempts} attempts." else " (1 attempt)."),
+                                    )
                                 }
                                 lastDoneDetail = detail
                                 // Each part gets its own card in Finished (a single-part conversion
