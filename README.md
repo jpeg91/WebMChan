@@ -351,6 +351,8 @@ The rules are a snapshot from October 2026 and are built into the app (the `TARG
 
 *Not necessarily in order.*
 - Improved title
+- Automatic board minimum resolution handling
+- Audio stream remover
 - Clean up text and warnings
 - Wizard style work flow for the truly clueless
 - About page updates and improvements
