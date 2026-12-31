@@ -248,9 +248,9 @@ A picture is kept as a JPEG in the app's storage. An animated GIF is kept as the
 ### Quality brackets
 
 Each queued card works out how many bits the video would get per pixel (the video bitrate divided by pixels per second, so frame size and frame rate both count) and says which bracket that falls in and what kind of video it suits. For example: "Quality Bracket: Web Animation. Suits simple, flat-colour animation and memes. Live action will look poor." The three lowest brackets are shown in a warning colour and add up to two ways to improve it: split into more parts, lower the frame rate, decrease sound quality, try VP9 or lower the custom resolution. Only what can still be changed is offered.
- 
+
 Because it's bits per pixel, a 60 fps video needs twice the kbps of a 30 fps one to land in the same bracket, and a bigger frame needs more too. Bigger frames also get more out of each bit, so the figure is nudged up for them before it's compared with the table (roughly in step with the frame height, so 720p counts about three times over). A 240p frame is unchanged. The kbps column below is only a guide, for a 240p frame at 30 fps.
- 
+
 | Bracket | Bits per pixel | About (240p, 30 fps) | Suits |
 |---|---|---|---|
 | Still Image | under 0.026 | under 80 kbps | Still images and slideshows |
@@ -260,7 +260,7 @@ Because it's bits per pixel, a 60 fps video needs twice the kbps of a 30 fps one
 | Quality | 0.13 to 0.28 | 400 to 860 kbps | Clean-looking live action, fast motion may show some blockiness |
 | High Quality | 0.28 to 0.62 | 860 to 1,900 kbps | Live action with clean detail, including fast motion |
 | Ultra High Quality | over 0.62 | over 1,900 kbps | Detailed, grainy or fast-moving footage with room to spare |
- 
+
 The app can't tell live action from animation, so treat the bracket as a guide, not a rule. The thresholds are adjustable in Advanced settings. 
 
 ### Advanced settings
@@ -351,14 +351,13 @@ The rules are a snapshot from October 2026 and are built into the app (the `TARG
 
 *Not necessarily in order.*
 - Improved title
+- Automatic board minimum resolution handling
+- Audio stream remover
 - Clean up text and warnings
-- Video preview during conversion
-- UI improvements (Wizard style work flow?)
-- 'About' page updates and improvements
+- Wizard style work flow for the truly clueless
+- About page updates and improvements
 - Tool tips
 - Mascot
 - Update handling (signed key)
 - Naming convention improvements
-- Custom ffmpeg arguments mode
-- Video conversion card top trumps/turn based battles
 - Possible ports of the engine; webapp, Linux etc?
