@@ -1,3 +1,7 @@
+<div align="center">
+  <span style="font-size:2em;">R.I.P /GIF/</span>
+</div>
+ 
 # WebMChan
 
 Powerful but simple to use 4chan WebM converter for Android with smart targeting and plenty of features.
