@@ -1,5 +1,6 @@
 <div align="center">
-  <span style="font-size:2em;">R.I.P /GIF/</span>
+  
+# 🥀 R.I.P /GIF/ 🥀
 </div>
  
 # WebMChan
