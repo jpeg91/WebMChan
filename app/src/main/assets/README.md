@@ -62,6 +62,10 @@ The **///** button on a holding pen card opens that card's pages. **Edit** can b
 
 A card is one audio file and one image. The image is the file's cover art by default (if included in the metadata), or you can pick your own, add several (they're spaced equally across the length), pick a frame from a video, or use animated GIFs. The sound quality is automatic: the highest that fits the limit, dropping as needed like video does. Long tracks are split to the time limit, and can be edited the same way as video, with tiny inaudible fades at the cuts to cover for any audio popping. There's a trim page with playback, an optional title card in the bottom-right corner, and the title and artist go into the file's metadata. Output files are named `artist - title` when the file has both.
 
+### Remove Audio Stream
+
+**Menu > Remove Audio Stream** is a small page (in black and white) that takes the audio out of a WebM file. Choose a WebM, press **Remove audio stream**, and a copy with no audio stream at all is saved where ordinary conversions are saved, named like the original with `_no-audio` added. The video isn't re-encoded, only copied, so the picture is exactly the same, nothing is lost and it takes moments. The original file isn't changed. The page checks the file first and says so if it isn't a WebM or has no audio to remove, and it checks the copy before saving it: it must still have its video and no audio. It can't run while a conversion or Raw FFmpeg is running.
+
 ### Simple options
 
 Choose Best quality, Quality or Speed (Fastest is there too once you switch it on in Settings), VP8 (recommended) or VP9, whether to keep the audio and how good it should sound, and a frame-rate cap of 10, 15, 24, 30, 60 fps or a custom value. The default is 30 fps; the cap never raises a source video’s frame rate.
