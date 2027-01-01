@@ -63,7 +63,7 @@ object RawFfmpegRunner {
     private var activeSession: FFmpegSession? = null
 
     fun run(ctx: Context) {
-        if (running || BatchRunner.busy) return
+        if (running || BatchRunner.busy || RemoveAudioRunner.running) return
         val uri = inputUri ?: return
         val args = argsText.trim()
         if (args.isEmpty()) {

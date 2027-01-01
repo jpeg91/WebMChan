@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 var showCache by remember { mutableStateOf(false) }
                 var showReadme by remember { mutableStateOf(false) }
                 var showRawFfmpeg by remember { mutableStateOf(false) }
+                var showRemoveAudio by remember { mutableStateOf(false) }
                 // Keeps the screen on while a run is going (and the app is open), if the Settings page says so.
                 val keepOn = AppSettings.get(AppToggle.KEEP_SCREEN_ON) && BatchRunner.busy && !BatchRunner.paused
                 androidx.compose.runtime.DisposableEffect(keepOn) {
@@ -194,6 +195,7 @@ class MainActivity : ComponentActivity() {
                                 onLog = { showLog = true },
                                 onAbout = { showAbout = true },
                                 onRawFfmpeg = { showRawFfmpeg = true; AccentMode.raw = true },
+                                onRemoveAudio = { showRemoveAudio = true; AccentMode.mono = true },
                                 onSwitchMode = {
                                     AccentMode.audio = !AccentMode.audio
                                     showMenu = false
@@ -239,6 +241,11 @@ class MainActivity : ComponentActivity() {
                     }
                     // Keeps the yellow in step with the screen even after the activity is recreated.
                     SideEffect { AccentMode.raw = showRawFfmpeg }
+                    if (showRemoveAudio) {
+                        P5Background { RemoveAudioScreen(onBack = { showRemoveAudio = false; AccentMode.mono = false }) }
+                    }
+                    // Keeps the black and white in step with the screen even after the activity is recreated.
+                    SideEffect { AccentMode.mono = showRemoveAudio }
                     // The video editor, opened from a Holding Pen card. A page of its own, on top.
                     val editingId = BatchRunner.editingId
                     if (editingId >= 0L) {
@@ -2625,6 +2632,15 @@ fun App(
                 )
             }
         }
+
+        // A small line of its own under the titles, smaller than every other piece of text on the page.
+        Text(
+            "🥀 R.I.P /GIF/ 🥀",
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, lineHeight = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, fontStyle = androidx.compose.ui.text.font.FontStyle.Normal, letterSpacing = 0.sp),
+            color = P5.Grey,
+        )
 
         P5Button(
             if (audio) (if (queue.none { it.isAudio }) "Choose audio files" else "Add audio files") else if (queue.none { !it.isAudio }) "Choose videos" else "Add videos",

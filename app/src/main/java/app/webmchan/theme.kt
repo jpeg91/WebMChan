@@ -96,6 +96,9 @@ object AccentMode {
 
     /** Raw FFmpeg: the same look in safety yellow (see [SafetyYellow]). Takes priority over both. */
     var raw by mutableStateOf(false)
+
+    /** Remove Audio Stream: the same look in black, white and grey (see [MonoAccent]). Takes priority over all of them. */
+    var mono by mutableStateOf(false)
 }
 
 /** Battle-Cards' accent: #71C558, with a lighter and a darker green to go with it. */
@@ -110,6 +113,17 @@ object Prince {
     val Red = Color(0xFF755FBE)
     val RedBright = Color(0xFFA897EC)
     val RedDeep = Color(0xFF3A2E6B)
+}
+
+/**
+ * Remove Audio Stream's accent: no colour at all. The greys are for fills and stripes (white text stays readable on
+ * [Red]); the Menu's button for the mode is pure [Fill] with black text.
+ */
+object MonoAccent {
+    val Red = Color(0xFF757575)
+    val RedBright = Color(0xFFEDEDED)
+    val RedDeep = Color(0xFF2B2B2B)
+    val Fill = Color(0xFFFFFFFF)
 }
 
 /** Raw FFmpeg's accent: the yellow and black of a warning sign, for a page with no safety rails of its own. */
@@ -134,9 +148,9 @@ object P5 {
     private val RedVideo = Color(0xFFE60012)
     private val RedBrightVideo = Color(0xFFFF4553)
     private val RedDeepVideo = Color(0xFF7A000B)
-    val Red: Color get() = if (AccentMode.raw) SafetyYellow.Red else if (AccentMode.battle) BattleGreen.Red else if (AccentMode.audio) Prince.Red else RedVideo
-    val RedBright: Color get() = if (AccentMode.raw) SafetyYellow.RedBright else if (AccentMode.battle) BattleGreen.RedBright else if (AccentMode.audio) Prince.RedBright else RedBrightVideo
-    val RedDeep: Color get() = if (AccentMode.raw) SafetyYellow.RedDeep else if (AccentMode.battle) BattleGreen.RedDeep else if (AccentMode.audio) Prince.RedDeep else RedDeepVideo
+    val Red: Color get() = if (AccentMode.mono) MonoAccent.Red else if (AccentMode.raw) SafetyYellow.Red else if (AccentMode.battle) BattleGreen.Red else if (AccentMode.audio) Prince.Red else RedVideo
+    val RedBright: Color get() = if (AccentMode.mono) MonoAccent.RedBright else if (AccentMode.raw) SafetyYellow.RedBright else if (AccentMode.battle) BattleGreen.RedBright else if (AccentMode.audio) Prince.RedBright else RedBrightVideo
+    val RedDeep: Color get() = if (AccentMode.mono) MonoAccent.RedDeep else if (AccentMode.raw) SafetyYellow.RedDeep else if (AccentMode.battle) BattleGreen.RedDeep else if (AccentMode.audio) Prince.RedDeep else RedDeepVideo
     /** A real red for warnings (low HP, damage, debuffs) that stays red in every mode. */
     val Danger = RedVideo
     val DangerBright = RedBrightVideo
@@ -199,8 +213,8 @@ private val P5Typography = Typography(
 
 @Composable
 fun P5Theme(content: @Composable () -> Unit) {
-    // Rebuilt when the accent changes (Audio Mode is purple, Battle-Cards green, Raw FFmpeg yellow).
-    val scheme = remember(AccentMode.audio, AccentMode.battle, AccentMode.raw) { p5ColorScheme() }
+    // Rebuilt when the accent changes (Audio Mode is purple, Battle-Cards green, Raw FFmpeg yellow, Remove Audio Stream grey).
+    val scheme = remember(AccentMode.audio, AccentMode.battle, AccentMode.raw, AccentMode.mono) { p5ColorScheme() }
     MaterialTheme(colorScheme = scheme, typography = P5Typography, content = content)
 }
 
@@ -321,7 +335,7 @@ fun P5Button(
         // White is hard to read on the light green or yellow fills (including the Menu's own buttons for them).
         kind == P5Kind.Primary && (
             (accent == null && (AccentMode.battle || AccentMode.raw)) ||
-                accent?.first == BattleGreen.Red || accent?.first == SafetyYellow.Red
+                accent?.first == BattleGreen.Red || accent?.first == SafetyYellow.Red || accent?.first == MonoAccent.Fill
             ) -> P5.Black
         else -> P5.White
     }

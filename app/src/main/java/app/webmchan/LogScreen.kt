@@ -52,6 +52,8 @@ fun MenuScreen(
     onBattleCards: () -> Unit = {},
     /** Opens Raw FFmpeg, the power-user page for typing a command line by hand. */
     onRawFfmpeg: () -> Unit = {},
+    /** Opens Remove Audio Stream, which takes the audio out of a WebM without re-encoding it. */
+    onRemoveAudio: () -> Unit = {},
 ) {
     // The system back gesture/button closes this page instead of leaving the app.
     BackHandler(onBack = onBack)
@@ -78,6 +80,8 @@ fun MenuScreen(
         P5Button("Battle-Cards", onClick = onBattleCards, modifier = Modifier.fillMaxWidth(), accent = BattleGreen.Red to BattleGreen.RedDeep)
         // Raw FFmpeg always wears its warning-sign yellow, whichever mode the app is in.
         P5Button("Raw FFmpeg", onClick = onRawFfmpeg, modifier = Modifier.fillMaxWidth(), accent = SafetyYellow.Red to SafetyYellow.RedDeep)
+        // Remove Audio Stream always wears black and white, whichever mode the app is in.
+        P5Button("Remove Audio Stream", onClick = onRemoveAudio, modifier = Modifier.fillMaxWidth(), accent = MonoAccent.Fill to MonoAccent.Red)
         P5Button("About", onClick = onAbout, kind = P5Kind.Secondary, modifier = Modifier.fillMaxWidth())
     }
 }
