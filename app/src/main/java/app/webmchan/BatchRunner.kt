@@ -501,7 +501,8 @@ object BatchRunner {
             runAudio = queue.firstOrNull { !it.inPen && it.info != null && it.status == ItemStatus.WAITING }?.isAudio == true
             runTotal = queue.count { !it.inPen && it.info != null && it.status == ItemStatus.WAITING }
             notice = "WebMChan was closed while converting, so your batch has been paused. Press Resume to carry on. " +
-                "The video that was converting starts again (from its first unsaved part, if it was split)."
+                "The video that was converting starts again (from its first unsaved part, if it was split), " +
+                "skipping any attempts it had already finished."
         }
         if (sentBackToPen > 0) {
             val note = "$sentBackToPen queued video(s) saved by an older version had no settings of their own, " +

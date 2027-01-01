@@ -137,13 +137,14 @@ private val FIELDS = listOf(
             "reference frame, never a frame that is shown. 0 turns the blending off.", true,
     ),
     FieldSpec(
-        "previewIntervalSec", "Live preview: seconds between pictures",
-        "Default 1.5. Allowed 0.3 to 30. About how many seconds (real time) pass between new pictures on the " +
-            "converting card (the switch is under Settings > While converting). It is a best guess: the encoder " +
-            "can only be asked for a picture every so many seconds of video, so the app estimates how fast the " +
-            "encode will run and asks accordingly; the real gap can be longer or shorter. Each picture is a tiny " +
-            "extra image made alongside the video, so it costs next to nothing in conversion time, even at 0.3. " +
-            "Applies from the next conversion.", false,
+        "previewEveryFrames", "Live preview: frames between pictures",
+        "Default 30. Allowed 1 to 1000. The converting card shows a new picture of the frame being encoded " +
+            "after this many frames of the video (1 = every frame). It counts frames, not seconds, so it keeps " +
+            "pace with the encoder: a slow phone or a hard clip gets a picture every so often in real time, " +
+            "a fast one more often. The frames are counted after the frame-rate cap, so 30 at a 30 fps cap is " +
+            "about one picture per second of video. The switch is under Settings > While converting. Each " +
+            "picture is a tiny extra image made alongside the video, so it costs next to nothing, even at 1. " +
+            "Applies from the next conversion.", true,
     ),
     FieldSpec(
         "bracketWebAnimation", "Quality bracket: web animation from (bits per pixel)",
@@ -201,7 +202,7 @@ private fun Tuning.asText(): Map<String, String> = mapOf(
     "bestCpuUsed" to bestCpuUsed.toString(),
     "bestArnrMaxFrames" to bestArnrMaxFrames.toString(),
     "bestArnrStrength" to bestArnrStrength.toString(),
-    "previewIntervalSec" to previewIntervalSec.toString(),
+    "previewEveryFrames" to previewEveryFrames.toString(),
     "bracketWebAnimation" to bracketWebAnimation.toString(),
     "bracketProAnimation" to bracketProAnimation.toString(),
     "bracketOldWebVideo" to bracketOldWebVideo.toString(),
@@ -245,7 +246,7 @@ private fun Map<String, String>.toTuning(base: Tuning, onUnreadable: () -> Unit)
         bestCpuUsed = int("bestCpuUsed", base.bestCpuUsed),
         bestArnrMaxFrames = int("bestArnrMaxFrames", base.bestArnrMaxFrames),
         bestArnrStrength = int("bestArnrStrength", base.bestArnrStrength),
-        previewIntervalSec = dbl("previewIntervalSec", base.previewIntervalSec),
+        previewEveryFrames = int("previewEveryFrames", base.previewEveryFrames),
         bracketWebAnimation = dbl("bracketWebAnimation", base.bracketWebAnimation),
         bracketProAnimation = dbl("bracketProAnimation", base.bracketProAnimation),
         bracketOldWebVideo = dbl("bracketOldWebVideo", base.bracketOldWebVideo),

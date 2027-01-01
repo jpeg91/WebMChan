@@ -108,8 +108,8 @@ object AudioFit {
     /** The picture's keyframe is repeated about this often, so a player can seek. */
     const val KEYFRAME_SEC = 60
 
-    /** The video's frame size: the largest picture sets it (long side capped at [MAX_EDGE]), even numbers, a board's minimum honoured. */
-    fun frameSize(images: List<AudioImage>, minW: Int, minH: Int): Pair<Int, Int> {
+    /** The video's frame size: the largest picture sets it (long side capped at [MAX_EDGE]), even numbers, a board's minimum and maximum honoured. */
+    fun frameSize(images: List<AudioImage>, minW: Int, minH: Int, maxW: Int = 0, maxH: Int = 0): Pair<Int, Int> {
         val big = images.filter { it.w > 0 && it.h > 0 }.maxByOrNull { it.w.toLong() * it.h } ?: return MAX_EDGE to MAX_EDGE
         val w = big.w.toDouble()
         val h = big.h.toDouble()
@@ -117,7 +117,13 @@ object AudioFit {
         // A board's minimum resolution wins over the cap.
         if (minW > 0 && w * scale < minW) scale = max(scale, minW / w)
         if (minH > 0 && h * scale < minH) scale = max(scale, minH / h)
-        return even(w * scale) to even(h * scale)
+        // The board's maximum is applied to each side on its own: the picture is fitted and padded
+        // inside the frame, so a very wide or tall one still meets the minimum, with bars.
+        var outW = even(w * scale)
+        var outH = even(h * scale)
+        if (maxW > 0) outW = min(outW, maxW)
+        if (maxH > 0) outH = min(outH, maxH)
+        return outW to outH
     }
 
     private fun even(x: Double): Int = max(2, (x / 2.0).roundToInt() * 2)
@@ -167,7 +173,7 @@ object AudioFit {
         val partSec = min(info.durationSec / parts, Converter.effectiveMaxSec(settings.maxDurationSec, t)).coerceAtLeast(0.1)
         // With no picture the placeholder (Settings) is used, else a black square.
         val images = spec?.images.orEmpty().ifEmpty { listOfNotNull(AudioArt.placeholder) }
-        val (w, h) = frameSize(images, settings.minWidth, settings.minHeight)
+        val (w, h) = frameSize(images, settings.minWidth, settings.minHeight, settings.maxWidth, settings.maxHeight)
         // A card with an animated GIF is planned by GifFit: the GIF video takes a share of the limit.
         val gifFps = GifFit.frameRate(images)
         if (gifFps > 0) {
@@ -600,15 +606,12 @@ object AudioConverter {
      * (switched off, Animations off, this build can't, or the graph has nothing to split). The card shows the
      * title card, the "WebMChan" mark and every picture or GIF in turn, as they are encoded.
      */
-    /** Expected encode speed of Audio Mode (video seconds per real second): stills are quick, GIFs are slow, so a middle guess; see [LivePreview.mediaInterval]. */
-    private const val AUDIO_SPEED_GUESS = 0.3
-
-    private fun withPreview(ctx: Context, intervalSec: Double, args: List<String>, durationSec: Double, onLog: (String) -> Unit): List<String>? {
+    private fun withPreview(ctx: Context, everyFrames: Int, args: List<String>, durationSec: Double, onLog: (String) -> Unit): List<String>? {
         if (!AppSettings.get(AppToggle.LIVE_PREVIEW) || AppSettings.get(AppToggle.ANIMATIONS_OFF)) return null
         if (!LivePreview.usable() || !Converter.livePreviewSupported(ctx, onLog)) return null
         val at = args.indexOf("-filter_complex")
         if (at < 0) return null
-        val graph = LivePreview.splitGraph(args[at + 1], LivePreview.mediaInterval(intervalSec, AUDIO_SPEED_GUESS)) ?: return null
+        val graph = LivePreview.splitGraph(args[at + 1], everyFrames) ?: return null
         val changed = args.toMutableList().also { it[at + 1] = graph }
         return changed + LivePreview.graphOutput(LivePreview.file(ctx), durationSec)
     }
@@ -655,7 +658,7 @@ object AudioConverter {
                     out, best, onLog, onNote, onProgress,
                 )
             }
-            val (w, h) = AudioFit.frameSize(images, settings.minWidth, settings.minHeight)
+            val (w, h) = AudioFit.frameSize(images, settings.minWidth, settings.minHeight, settings.maxWidth, settings.maxHeight)
             val fps = Converter.clampFps(settings.targetFps)
             val videoBytes = AudioFit.videoBytes(w, h, images.size, duration)
             var kbps = AudioFit.audioKbps(settings.limitBytes, duration, videoBytes)
@@ -779,7 +782,7 @@ object AudioConverter {
                 if (artist.isNotBlank()) args.addAll(listOf("-metadata", "artist=$artist"))
                 args.addAll(listOf("-t", fmt(duration), "-f", "webm", out.absolutePath))
 
-                val session = Converter.executeWithPreview(ctx, t.previewIntervalSec, args, withPreview(ctx, t.previewIntervalSec, args, duration, onLog), onLog)
+                val session = Converter.executeWithPreview(ctx, args, withPreview(ctx, t.previewEveryFrames, args, duration, onLog), onLog)
                 if (ReturnCode.isCancel(session.returnCode)) return@withContext ConvertResult.Cancelled
                 if (!ReturnCode.isSuccess(session.returnCode)) {
                     if (bestSize > 0L) break // an earlier try fit; keep it
@@ -877,7 +880,7 @@ object AudioConverter {
         onProgress: (fraction: Float, status: String) -> Unit,
     ): ConvertResult {
         val t = settings.tuning
-        val (w, h) = AudioFit.frameSize(images, settings.minWidth, settings.minHeight)
+        val (w, h) = AudioFit.frameSize(images, settings.minWidth, settings.minHeight, settings.maxWidth, settings.maxHeight)
         val fps = GifFit.frameRate(images)
         val capKbps = AudioFit.capKbps(src)
         val videoCap = GifFit.videoCapKbps(w, h, fps)
@@ -1002,7 +1005,7 @@ object AudioConverter {
 
             // GIF cards take a while: say once per run that the phone can be put down (see NoteText.LOCK_SCREEN).
             if (attempt == 1) onNote(NoteText.LOCK_SCREEN, false)
-            val session = Converter.executeWithPreview(ctx, t.previewIntervalSec, args, withPreview(ctx, t.previewIntervalSec, args, duration, onLog), onLog)
+            val session = Converter.executeWithPreview(ctx, args, withPreview(ctx, t.previewEveryFrames, args, duration, onLog), onLog)
             if (ReturnCode.isCancel(session.returnCode)) return ConvertResult.Cancelled
             if (!ReturnCode.isSuccess(session.returnCode)) {
                 if (bestSize > 0L) break // an earlier try fit; keep it

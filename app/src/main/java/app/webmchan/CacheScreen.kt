@@ -123,7 +123,7 @@ fun CacheScreen(onBack: () -> Unit) {
             P5SectionTitle("Kept analysis")
             Text(
                 "The first pass of an encode is kept for each video, so converting the same video again " +
-                    "(\"Add to pen again\", other settings) skips it.",
+                    "(\"Add to pen\", other settings) skips it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

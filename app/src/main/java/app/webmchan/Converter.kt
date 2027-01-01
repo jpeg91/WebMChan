@@ -126,6 +126,9 @@ data class Settings(
     val audioMode: Boolean = false,
     /** Audio Mode: the title card in the bottom-right corner. 0 = off, [AudioFit.CARD_WHOLE] = the whole track, else the seconds it stays on screen. */
     val titleCardSec: Int = 0,
+    /** The board's largest width and height in pixels. 0 = no maximum (the Custom target). */
+    val maxWidth: Int = 0,
+    val maxHeight: Int = 0,
 ) {
     /** True when the Custom target has a resolution of its own (so the automatic pick is bypassed). */
     val hasCustomSize: Boolean get() = customWidth > 0 || customHeight > 0
@@ -177,6 +180,8 @@ data class Target(
     val minHeight: Int,
     val audioAllowed: Boolean,
     val boards: List<String>,
+    val maxWidth: Int = SizeLimits.BOARD_MAX_PX,
+    val maxHeight: Int = SizeLimits.BOARD_MAX_PX,
 ) {
     /** e.g. "4 MB · Min 500×500 · 120 s" */
     val title: String
@@ -210,16 +215,6 @@ val TARGETS: List<Target> = listOf(
     Target(4096, 120, 0, 0, true, listOf("r", "wsr")),
     Target(4096, 300, 0, 0, true, listOf("gif")),
     Target(6144, 400, 0, 0, true, listOf("wsg")),
-)
-
-/** One finished attempt of a Best quality conversion (see [Converter.convert]). */
-private data class BestTry(
-    /** The video bitrate that was asked for. */
-    val vKbps: Int,
-    /** What came out: the file's size less its audio's expected share. */
-    val videoBytes: Double,
-    /** The whole file's size. */
-    val size: Long,
 )
 
 sealed class ConvertResult {
@@ -454,9 +449,10 @@ object Converter {
             customOutputHeight(src, settings.customWidth, settings.customHeight)
         } else {
             chooseHeight(
-                vKbps, src, minHeightFor(src, settings.minWidth, settings.minHeight),
+                vKbps, src, SizeLimits.minHeight(src.width, src.height, settings.minWidth, settings.minHeight),
                 if (settings.fastest) t.fastestBpp else t.normalBpp,
                 settings.targetFps, t, !settings.fastest,
+                SizeLimits.maxHeight(src.width, src.height, settings.maxWidth, settings.maxHeight),
             )
         }
         // Bits per pixel of the output: the width follows from the height at the source's shape.
@@ -705,17 +701,6 @@ object Converter {
         return if (v in 1.0..240.0) v else null
     }
 
-    /**
-     * Smallest even height whose width (same aspect as the source) still meets both board
-     * minimums. 0 when the target has no minimum.
-     */
-    private fun minHeightFor(src: SourceInfo, minW: Int, minH: Int): Int {
-        if (minW <= 0 && minH <= 0) return 0
-        val aspect = src.width.toDouble() / src.height
-        val need = ceil(max(minH.toDouble(), minW / aspect)).toInt()
-        return (need + 1) / 2 * 2
-    }
-
     // How the predicted lowest-quantiser size scales with frame size and frame rate (rough rules of
     // thumb: bitrate grows more slowly than pixel count or frame rate).
     private const val FLOOR_PIXEL_EXPONENT = 0.75
@@ -737,7 +722,8 @@ object Converter {
 
     /**
      * Biggest height (<=1080, <= source) that still gets a decent bits-per-pixel for VP8,
-     * never below [minHeight]. A source smaller than the minimum is scaled up to it. The frame
+     * never below [minHeight] or above [maxHeight] (the board's maximum size; it wins if the two
+     * clash, which [convert] refuses anyway). A source smaller than the minimum is scaled up to it. The frame
      * rate used for the bits-per-pixel sum is the output's: the source's, capped at [targetFps].
      *
      * With [predictFloor] on (and [Tuning.floorBudgetPct] above 0), a bigger height wins if its
@@ -747,7 +733,7 @@ object Converter {
      */
     private fun chooseHeight(
         vKbps: Int, src: SourceInfo, minHeight: Int, minBpp: Double, targetFps: Int,
-        t: Tuning, predictFloor: Boolean,
+        t: Tuning, predictFloor: Boolean, maxHeight: Int,
     ): Int {
         val fps = effectiveFps(src, targetFps)
         val aspect = src.width.toDouble() / src.height
@@ -755,9 +741,12 @@ object Converter {
         val base = if (src.height <= 1080) {
             listOf(src.height) + ladder.filter { it < src.height }
         } else ladder
-        val candidates = base.filter { it >= minHeight }.toMutableList()
-        if (minHeight > 0 && (candidates.isEmpty() || candidates.last() > minHeight)) {
-            candidates.add(minHeight)
+        val least = minOf(minHeight, maxHeight)
+        val candidates = base.filter { it >= least && it <= maxHeight }.toMutableList()
+        // The source (or the ladder) reaches past the board's maximum: offer the maximum itself.
+        if (base.first() > maxHeight && candidates.firstOrNull() != maxHeight) candidates.add(0, maxHeight)
+        if (least > 0 && (candidates.isEmpty() || candidates.last() > least)) {
+            candidates.add(least)
         }
         var pick = candidates.last() / 2 * 2
         for (h in candidates) {
@@ -942,7 +931,14 @@ object Converter {
             // emptier than the one kept, is deleted as soon as it is measured.
             val best = settings.bestQuality
             val maxAttempts = if (best) t.bestMaxAttempts else t.maxAttempts
-            val bestFile = File(ctx.cacheDir, BEST_FILE_NAME)
+            // The record of finished attempts (see [AttemptRecord]), for carrying on after a kill. It is
+            // only valid for exactly this conversion, so everything that shapes it goes into the key.
+            val attemptFiles = if (sourceId.isBlank()) null else AttemptFiles(
+                File(ctx.filesDir, PASS1_DIR).apply { mkdirs() },
+                "$sourceKey|start=$startSec|len=$duration|edit=${edit?.signature()}|thumb=$thumbSec|$settings",
+            )
+            val resumed = attemptFiles?.load(settings.limitBytes)
+            val bestFile = attemptFiles?.best ?: File(ctx.cacheDir, BEST_FILE_NAME)
             var bestSize = 0L
             var bestHeight = 0
             var bestVKbps = 0
@@ -959,6 +955,7 @@ object Converter {
                     bestFile.delete()
                 }
                 cleanupLogs(ctx)
+                attemptFiles?.clear()
                 onProgress(1f, "Done")
                 return ConvertResult.Ok(
                     out, bestSize, bestHeight, bestVKbps, trimmed, settings.keepAudio && !src.hasAudio, audioOn,
@@ -970,7 +967,16 @@ object Converter {
             var lastHeight = 0
             var lastKbps = 0
             val hasMin = settings.minWidth > 0 || settings.minHeight > 0
-            val minHeight = minHeightFor(src, settings.minWidth, settings.minHeight)
+            val maxHeight = SizeLimits.maxHeight(src.width, src.height, settings.maxWidth, settings.maxHeight)
+            if (!settings.hasCustomSize && SizeLimits.conflicts(
+                    src.width, src.height, settings.minWidth, settings.minHeight, settings.maxWidth, settings.maxHeight,
+                )
+            ) {
+                return@withContext ConvertResult.Fail(
+                    SizeLimits.conflictMessage(settings.minWidth, settings.minHeight, settings.maxWidth, settings.maxHeight)
+                )
+            }
+            val minHeight = SizeLimits.minHeight(src.width, src.height, settings.minWidth, settings.minHeight)
             // Encoder effort, not CPU cores: higher = faster but slightly lower quality at the
             // same bitrate. The same value is used for both passes.
             val cpuUsed =
@@ -992,7 +998,6 @@ object Converter {
             var pendingVerdict: String? = null
             var pendingAttention = false
             var estimatedPass2Sec = 0.0
-            var pass1WallSec = 0.0
             // How many of PREDICTION_CHECKPOINTS have already been checked this attempt, and the projection
             // last spoken about (so a second checkpoint doesn't repeat a number the person has already seen).
             // Both reset at the top of every attempt, alongside pass2StartMs.
@@ -1040,7 +1045,37 @@ object Converter {
                 }
             }
 
-            for (attempt in 1..maxAttempts) {
+            // How long the last finished attempt's encoding step took (seconds): the guide to the next one's time.
+            var lastPass2Sec = 0.0
+            var firstAttempt = 1
+            if (resumed != null && resumed.done < maxAttempts) {
+                lastPass2Sec = resumed.lastPass2Sec
+                firstAttempt = resumed.done + 1
+                budgetBytes = resumed.budgetBytes
+                lockedHeight = resumed.lockedHeight
+                lastSize = resumed.lastSize
+                lastVideoKbps = resumed.lastVideoKbps
+                lastAudioKbps = resumed.lastAudioKbps
+                bestSize = resumed.bestSize
+                bestHeight = resumed.bestHeight
+                bestVKbps = resumed.bestVKbps
+                tries.addAll(resumed.tries)
+                onLog("== Carrying on from an earlier run: ${resumed.done} attempt(s) already made, starting at attempt $firstAttempt")
+                pendingVerdict = "Picking up where the earlier run stopped, so I'm not repeating what it already tried."
+            }
+
+            /** Saves what the attempts so far showed, ready for the next one. */
+            fun remember(attemptsDone: Int) {
+                attemptFiles?.save(
+                    sourceId,
+                    AttemptRecord(
+                        attemptsDone, budgetBytes, lockedHeight, lastSize, lastVideoKbps, lastAudioKbps,
+                        bestSize, bestHeight, bestVKbps, tries.toList(), lastPass2Sec,
+                    ),
+                )
+            }
+
+            for (attempt in firstAttempt..maxAttempts) {
                 val totalKbps = budgetBytes * 8.0 / duration / 1000.0
                 // Audio normally gets its full bitrate, but on a tight budget that alone can push
                 // video under the minimum and fail a clip that would otherwise fit fine. Let audio
@@ -1094,6 +1129,7 @@ object Converter {
                             true,
                         )
                         if (bestSize > 0L) return@withContext finishBest(attempt - 1)
+                        attemptFiles?.clear()
                         return@withContext ConvertResult.Fail(
                             "Couldn't get under the size limit after ${attempt - 1} attempts. " +
                                 "You've probably changed something in Advanced Settings. If not, please copy " +
@@ -1115,6 +1151,7 @@ object Converter {
                         onNote("Going any lower would drop below the minimum video bitrate, so I'm keeping the best result so far.", true)
                         return@withContext finishBest(attempt - 1)
                     }
+                    attemptFiles?.clear()
                     return@withContext ConvertResult.Fail(
                         "Video is too long for this size limit. Try setting it to split."
                     )
@@ -1141,7 +1178,7 @@ object Converter {
                 } else {
                     chooseHeight(
                         vKbps, src, minHeight, if (settings.fastest) t.fastestBpp else t.normalBpp,
-                        settings.targetFps, t, !settings.fastest,
+                        settings.targetFps, t, !settings.fastest, maxHeight,
                     )
                 }
                 if (best && lockedHeight == 0) lockedHeight = height
@@ -1161,12 +1198,13 @@ object Converter {
                     if (reduceFps && withFps) add("fps=$fpsCap")
                     if (settings.hasCustomSize) {
                         add(customScaleFilter(settings.customWidth, settings.customHeight))
-                    } else if (hasMin) {
+                    } else if (hasMin || src.height > maxHeight) {
                         // Evaluated by ffmpeg on the (auto-rotated) frame: aspect kept, even
-                        // sizes, and never below the board's minimum width/height.
+                        // sizes, and inside the board's minimum and maximum width/height.
                         add(
-                            "scale=w='2*ceil(oh*a/2)':" +
-                                "h='2*ceil(max($height,max(${settings.minHeight},${settings.minWidth}/a))/2)'"
+                            SizeLimits.scaleFilter(
+                                height, settings.minWidth, settings.minHeight, settings.maxWidth, settings.maxHeight,
+                            )
                         )
                     } else if (height < src.height || src.height > 1080) {
                         add("scale=-2:$height")
@@ -1176,7 +1214,7 @@ object Converter {
                 }.joinToString(",").ifEmpty { "null" }
                 val filters = pictureFilters(true)
                 if (isHdr) onLog(if (toneMap) "   HDR source (${src.colorTransfer}): tone-mapped to ordinary video" else "   HDR source (${src.colorTransfer}): this build can't tone-map, so it is kept as HDR")
-                if (isHdr && attempt == 1) {
+                if (isHdr && attempt == firstAttempt) {
                     onNote(
                         if (toneMap) "This video is HDR, so I'm converting it to ordinary colours."
                         else "This phone can't convert HDR to ordinary colours, so it stays HDR and may look odd on some screens.",
@@ -1315,7 +1353,7 @@ object Converter {
                 )
                 if (thumbSec != null) {
                     onLog("   thumbnail: the frame at %.3fs of the source is added in front as the first frame".format(java.util.Locale.US, thumbSec))
-                    if (attempt == 1) onNote("Adding your chosen frame to the front as the first frame.", false)
+                    if (attempt == firstAttempt) onNote("Adding your chosen frame to the front as the first frame.", false)
                 }
                 if (edit != null) {
                     onLog(
@@ -1330,7 +1368,7 @@ object Converter {
                     else "   frame rate: source fps unreadable (treated as ${src.fps.toInt()} fps for planning), cap $fpsCap fps, ") +
                         if (reduceFps) "reduced to $fpsCap fps" else "kept at the source rate"
                 )
-                if (reduceFps && attempt == 1) {
+                if (reduceFps && attempt == firstAttempt) {
                     onNote("Reducing the frame rate from ${"%.2f".format(java.util.Locale.US, src.fps).trimEnd('0').trimEnd('.')} to $fpsCap fps.", false)
                 }
                 onLog("   codec: ${if (settings.useVp9) "VP9 (libvpx-vp9)" else "VP8 (libvpx)"}")
@@ -1360,9 +1398,21 @@ object Converter {
                     val outFps = (if (reduceFps) fpsCap.toDouble() else src.fps).let { if (it > 0.0) it else 30.0 }
                     val aspect = if (src.height > 0) src.width.toDouble() / src.height else 16.0 / 9.0
                     val est = TimeEstimate.estimate(settings.useVp9, best, duration * outFps, height.toDouble() * height * aspect)
-                    estimatedPass2Sec = est.pass2Sec
-                    if (attempt == 1) onNote(TimeEstimate.message(est, best, pass1.isValidFor(pass1Key)), false)
-                } else if (attempt == 1 && pass1.isValidFor(pass1Key)) {
+                    if (lastPass2Sec > 0.0) {
+                        // A retry (or a run picking up after one): how long the last attempt took is a far better
+                        // guide than the general figures, and it is what this attempt's checkpoints are held against.
+                        estimatedPass2Sec = lastPass2Sec
+                        val pass1Needed = !pass1.isValidFor(pass1Key)
+                        onNote(
+                            TimeEstimate.retryMessage(lastPass2Sec, lastSize > settings.limitBytes, if (pass1Needed) est.pass1Sec else 0.0) +
+                                (if (attempt == firstAttempt && !pass1Needed) " The first pass is already done from an earlier run." else ""),
+                            false,
+                        )
+                    } else {
+                        estimatedPass2Sec = est.pass2Sec
+                        if (attempt == firstAttempt) onNote(TimeEstimate.message(est, best, pass1.isValidFor(pass1Key)), false)
+                    }
+                } else if (attempt == firstAttempt && pass1.isValidFor(pass1Key)) {
                     onNote("The first pass is already done from an earlier run, so I'm skipping it.", false)
                 }
                 if (pass1.isValidFor(pass1Key)) {
@@ -1393,7 +1443,6 @@ object Converter {
                         return@withContext ConvertResult.Fail("Encoding failed (pass 1).\n${tail(p1.allLogsAsString)}")
                     }
                     pass1.markValid(pass1Key)
-                    pass1WallSec = (android.os.SystemClock.elapsedRealtime() - pass1Started) / 1000.0
                     onLog("   pass 1 took ${elapsedText(android.os.SystemClock.elapsedRealtime() - pass1Started)}")
                 }
 
@@ -1410,22 +1459,12 @@ object Converter {
                 checkpointsChecked = 0
                 lastSpokenProjection = 0.0
                 // A long wait is starting (pass 2 is the long part): worth saying the phone can be put down.
-                if (attempt == 1 && estimatedPass2Sec > 0.0 && (best || estimatedPass2Sec > 120.0)) onNote(NoteText.LOCK_SCREEN, false)
+                if (attempt == firstAttempt && estimatedPass2Sec > 0.0 && (best || estimatedPass2Sec > 120.0)) onNote(NoteText.LOCK_SCREEN, false)
                 val pass2Cmd = common + listOf("-pass", "2") + audioArgs + listOf("-f", "webm", out.absolutePath)
                 // The live preview (see LivePreview): pass 2 only. The same command with one more, tiny output
                 // that the card shows. null = no preview (switched off, Animations off, or this build can't).
-                // ffmpeg's fps filter counts video time, the setting is real time: turn one into the other with how
-                // fast pass 2 is expected to run. Pass 1 just ran on this same phone and clip, so its speed (times
-                // about 0.4, pass 2 being the slower, real encode) is a far better guide than the generic per-frame
-                // estimate above, which is measured on one phone and was seen out by more than 2x on another. The
-                // estimate is only a fallback, for a reused (skipped) pass 1; after that, a slow phone's 0.1x.
-                val mediaTotal = slices.sumOf { it.durationSec }
-                val speedGuess = when {
-                    pass1WallSec > 0.0 && mediaTotal > 0.0 -> 0.4 * mediaTotal / pass1WallSec
-                    estimatedPass2Sec > 0.0 && mediaTotal > 0.0 -> mediaTotal / estimatedPass2Sec
-                    else -> 0.1
-                }
-                val previewMediaSec = LivePreview.mediaInterval(t.previewIntervalSec, speedGuess)
+                // It is thinned by counting frames (Tuning.previewEveryFrames), so it needs no guess at how fast the
+                // encode runs.
                 val previewCmd: List<String>? =
                     if (AppSettings.get(AppToggle.LIVE_PREVIEW) && !AppSettings.get(AppToggle.ANIMATIONS_OFF) &&
                         LivePreview.usable() && livePreviewSupported(ctx, onLog)
@@ -1434,11 +1473,14 @@ object Converter {
                         if (!useGraph) {
                             // Read straight: the main output's filters (-vf) belong to it, so the preview gets its own,
                             // with the frames thinned first so the crop, size and colour work run on the few that are kept.
-                            pass2Cmd + LivePreview.plainOutput(previewFile, slices[0].durationSec, pictureFilters(false), previewMediaSec)
+                            pass2Cmd + LivePreview.plainOutput(
+                                previewFile, slices[0].durationSec, if (reduceFps) "fps=$fpsCap" else null,
+                                pictureFilters(false), t.previewEveryFrames,
+                            )
                         } else {
                             // A filter graph: the finished picture is split in two inside it.
                             val at = common.indexOf("-filter_complex")
-                            val graph = if (at >= 0) LivePreview.splitGraph(common[at + 1], previewMediaSec) else null
+                            val graph = if (at >= 0) LivePreview.splitGraph(common[at + 1], t.previewEveryFrames) else null
                             if (graph == null) null else {
                                 val withSplit = common.toMutableList().also { it[at + 1] = graph }
                                 val total = slices.sumOf { it.durationSec } + (if (thumbSec != null) thumbFrameSec else 0.0)
@@ -1447,8 +1489,8 @@ object Converter {
                             }
                         }
                     } else null
-                if (previewCmd != null) onLog("   live preview: a ${LivePreview.MAX_EDGE} px picture for the card about every %.2f s (made every %.2f s of video, expecting %.2fx speed)".format(java.util.Locale.US, t.previewIntervalSec, previewMediaSec, speedGuess))
-                val p2 = executeWithPreview(ctx, t.previewIntervalSec, pass2Cmd, previewCmd, onLog)
+                if (previewCmd != null) onLog("   live preview: a ${LivePreview.MAX_EDGE} px picture for the card every ${t.previewEveryFrames} frames")
+                val p2 = executeWithPreview(ctx, pass2Cmd, previewCmd, onLog)
                 if (ReturnCode.isCancel(p2.returnCode)) return@withContext ConvertResult.Cancelled
                 if (!ReturnCode.isSuccess(p2.returnCode)) {
                     if (best && bestSize > 0L) {
@@ -1460,6 +1502,7 @@ object Converter {
                     return@withContext ConvertResult.Fail("Encoding failed (pass 2).\n${tail(p2.allLogsAsString)}")
                 }
 
+                lastPass2Sec = (android.os.SystemClock.elapsedRealtime() - pass2StartMs) / 1000.0
                 onLog("   pass 2 took ${elapsedText(android.os.SystemClock.elapsedRealtime() - pass2StartMs)}")
                 val size = out.length()
                 lastSize = size
@@ -1577,6 +1620,7 @@ object Converter {
                         onLog(if (fits) "   under the accepted range, retrying with a higher bitrate" else "   over the limit, retrying with a smaller bitrate")
                         pendingVerdict = if (fits) "$resultText, so there's room to spare." else "$resultText and too big."
                         pendingAttention = !fits
+                        remember(attempt)
                     }
                     continue
                 }
@@ -1585,6 +1629,7 @@ object Converter {
                     onNote("Done: ${NoteText.mb(size)}, ${NoteText.pct(size * 100.0 / settings.limitBytes)} of the limit.", false)
                     onProgress(1f, "Done")
                     cleanupLogs(ctx)
+                    attemptFiles?.clear()
                     return@withContext ConvertResult.Ok(
                         out, size, lastHeight, lastKbps, trimmed, settings.keepAudio && !src.hasAudio, audioOn,
                         attempts = attempt,
@@ -1595,8 +1640,11 @@ object Converter {
                 pendingVerdict = "Attempt $attempt: ${NoteText.mb(size)}, which is ${NoteText.pct(size * 100.0 / settings.limitBytes)} of the limit and too big."
                 pendingAttention = true
                 budgetBytes *= (settings.limitBytes * (t.retryMarginPct / 100.0)) / size.toDouble()
+                if (attempt < maxAttempts) remember(attempt)
             }
             cleanupLogs(ctx)
+            // Out of attempts: converting it again starts afresh.
+            attemptFiles?.clear()
             ConvertResult.Fail(
                 "Couldn't get under the size limit after $maxAttempts attempts. " +
                     "You've probably changed something in Advanced Settings. If not, please copy " +
@@ -1844,13 +1892,12 @@ object Converter {
      */
     internal fun executeWithPreview(
         ctx: Context,
-        intervalSec: Double,
         plain: List<String>,
         withPreview: List<String>?,
         onLog: (String) -> Unit,
     ): com.arthenica.ffmpegkit.FFmpegSession {
         if (withPreview == null) return FFmpegKit.executeWithArguments(plain.toTypedArray())
-        LivePreview.begin(ctx, intervalSec)
+        LivePreview.begin(ctx)
         try {
             val s = FFmpegKit.executeWithArguments(withPreview.toTypedArray())
             val failed = !ReturnCode.isSuccess(s.returnCode) && !ReturnCode.isCancel(s.returnCode)

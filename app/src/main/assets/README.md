@@ -24,7 +24,7 @@ Everything runs locally. The app has no network permission, nothing is uploaded.
 
 ### Board presets
 
-Pick the board(s) you're posting to and the app applies that board's WebM rules for you: file size, length, minimum resolution and audio. Or choose Custom and set your own size limit, and your own resolution if you like. Custom has no length limit, and the picture is never stretched.
+Pick the board(s) you're posting to and the app applies that board's WebM rules for you: file size, length, minimum and maximum resolution, and audio. Or choose Custom and set your own size limit, and your own resolution if you like. Custom has no length limit, and the picture is never stretched.
 
 ### Automatic splitting
 
@@ -76,11 +76,11 @@ See a thumbnail for each queued or finished video, and tap it (a small ► marks
 
 ### Finished videos
 
-Each finished video keeps a card with its thumbnail and the settings it was made with. From the card you can share the file, rename it, delete it from your device, or press **Add to pen again** to convert the original video again with different settings. **Remove card** clears the card without touching the file.
+Each finished video keeps a card with its thumbnail and the settings it was made with. The buttons are small and in two rows: **Share**, **Rename** and **Add to pen** (which converts the original video again with different settings) above **Delete file** (from your device) and **Remove card** (which clears the card without touching the file). The main screen shows the newest 8 finished cards, with **Share all** covering those, and a **Full history** button underneath opens History for the rest.
 
 ### History
 
-**Menu > History** keeps the card of every conversion forever, even after you remove it from the main screen, so you can keep clearing Finished. A video picked from your phone keeps a link to its source, so **Add to pen again** still works from History. A video shared into the app doesn't have its copy kept just for History, so its card says the source is lost.
+**Menu > History** keeps the card of every conversion forever, even after you remove it from the main screen, so you can keep clearing Finished. A video picked from your phone keeps a link to its source, so **Add to pen** still works from History. A video shared into the app doesn't have its copy kept just for History, so its card says the source is lost.
 
 ### Background conversion
 
@@ -96,7 +96,7 @@ See what's happening while it converts: above the log, a speech bubble tells you
 
 ### Settings
 
-**Menu > Settings** is a page of switches: animations off, notification options (progress, status bar icon, lock screen, finished, every failure), keep the screen on while converting, a live preview on the converting card (a small picture of the frame being encoded, a new one about every 1.5 seconds by default, as a best guess because the encoder has to be asked; change that in Advanced settings), clear Finished cards on a new run, confirm before destructive actions, add shared videos straight to a running batch, and Offer Fastest mode. The save location and the Audio Mode placeholder picture are there too.
+**Menu > Settings** is a page of switches: animations off, notification options (progress, status bar icon, lock screen, finished, every failure), keep the screen on while converting, a live preview on the converting card (a small picture of the frame being encoded, a new one every 30 frames by default, counted as the encoder works, so it keeps pace with a slow or fast phone; change that in Advanced settings), clear Finished cards on a new run, confirm before destructive actions, add shared videos straight to a running batch, and Offer Fastest mode. The save location and the Audio Mode placeholder picture are there too.
 
 ### Cache
 
@@ -122,9 +122,9 @@ Use **Choose videos** to select one video or several, and **Add videos** to keep
 
 Before conversion, you can reorder queued videos (▲ ▼), remove them (✕), or return them to the holding pen. Each card shows its details and any warnings, such as being split into parts for the board's length limit or scaled up to its minimum resolution. Each card also has the split controls described in step 2. Videos in the holding pen follow the settings on screen. Once a video is sent to the queue it keeps the settings it was sent with, and you can return it to the holding pen to change them. The queue is converted from the bottom up, so the video lowest down goes next and is tagged NEXT.
 
-Videos are converted one after another, each with its own settings. If a video fails, it's marked as failed and the rest carry on. **Pause now** pauses the batch, while **Pause after** lets the current video finish first; use **Resume** to carry on. The video that was converting starts again, from its first unsaved part if it was split. **Skip video** drops the video being converted and moves to the next, **Skip part** (split videos only) drops just that part and carries on with the next one, and **Cancel all** stops the whole batch. A video that fails, is skipped or is cancelled goes back to the top of the holding pen with its message. The exception is a split video with some parts already saved, which keeps its place in the queue so Convert can carry on from the next part. Each finished video has its own **Share** button, and **Share all** appears once two or more finished files are saved.
+Videos are converted one after another, each with its own settings. If a video fails, it's marked as failed and the rest carry on. **Pause now** pauses the batch, while **Pause after** lets the current video finish first; use **Resume** to carry on. The video that was converting starts again, from its first unsaved part if it was split. Attempts it had already finished (ones that came out over the limit, say) are remembered, so it carries on with the next one instead of repeating them, as long as the video and its settings are unchanged. Audio Mode does not do this yet. **Skip video** drops the video being converted and moves to the next, **Skip part** (split videos only) drops just that part and carries on with the next one, and **Cancel all** stops the whole batch. A video that fails, is skipped or is cancelled goes back to the top of the holding pen with its message. The exception is a split video with some parts already saved, which keeps its place in the queue so Convert can carry on from the next part. Each finished video has its own **Share** button, and **Share all** appears once two or more finished files are saved.
 
-Finished videos stay in the Finished list until you remove them (**Remove card** or **Clear finished**), and stay in History after that. Pressing Convert again only processes the ones that haven't finished, which also lets you retry failures. To convert a finished video again with different settings, press **Add to pen again** on its card, change the settings and send it through again; the finished card stays where it is.
+Finished videos stay in the Finished list until you remove them (**Remove card** or **Clear finished**), and stay in History after that. Pressing Convert again only processes the ones that haven't finished, which also lets you retry failures. To convert a finished video again with different settings, press **Add to pen** on its card, change the settings and send it through again; the finished card stays where it is.
 
 ### 1. Reading the video
 
@@ -134,7 +134,7 @@ When you tap Convert, the videos are processed one at a time: each source is cop
 
 ### 2. Applying the board's rules
 
-The board you pick supplies four numbers: the file size limit, the maximum length, the minimum resolution and whether audio is allowed. Boards with identical rules are grouped into one option, and each option lists its limits and the boards it covers, for example `4 MB · Min 500×500 · 120 s` for `/hc/` `/s/`. Custom has its own size limit, an optional resolution of its own (see step 4), no minimum resolution and no length limit.
+The board you pick supplies its rules: the file size limit, the maximum length, the minimum resolution, the maximum resolution (2048×2048) and whether audio is allowed. Boards with identical rules are grouped into one option, and each option lists its limits and the boards it covers, for example `4 MB · Min 500×500 · 120 s` for `/hc/` `/s/`. Custom has its own size limit, an optional resolution of its own (see step 4), no minimum or maximum resolution and no length limit.
 
 **Length and splitting.** The app aims a second under each board's limit (a 300 s board is treated as 299 s) as a safety margin. The screens still show the board's real limit. Custom has no length limit, so a Custom video is never split. If the clip is longer than that, it's split into parts, and the parts are worked out like this:
 
@@ -163,13 +163,15 @@ Removing audio improves quality: all of that bitrate goes to the picture.
 
 ### 4. Choosing the frame size
 
-More pixels need more bitrate to look good. The app measures this as **bits per pixel**: the video bitrate divided by the number of pixels per second (width × height × frame rate, using the selected frame-rate cap). It tries sizes from large to small, using the source's own height plus 1080, 720, 480, 360 and 240, and takes the first one that gets at least 0.06 bits per pixel (0.12 in Fastest mode, which is why Fastest ends up with smaller frames). It never goes above 1080p, never above the source's own size, and never below the board's minimum.
+More pixels need more bitrate to look good. The app measures this as **bits per pixel**: the video bitrate divided by the number of pixels per second (width × height × frame rate, using the selected frame-rate cap). It tries sizes from large to small, using the source's own height plus 1080, 720, 480, 360 and 240, and takes the first one that gets at least 0.06 bits per pixel (0.12 in Fastest mode, which is why Fastest ends up with smaller frames). It never goes above 1080p, never above the source's own size, never below the board's minimum, and never wider or taller than the board's maximum (see step 4).
 
 For example, a 1080p 16:9 clip at 554 kbps comes out at 360p: 480p would need about 740 kbps to reach 0.06 bits per pixel, 360p needs about 415.
 
 **Easy clips.** A very simple clip (a logo, a test pattern, flat animation) can't use all of its bitrate. The encoder hits its lowest setting and the file comes out well under the size limit, so shrinking it by the rule above would be for nothing. To avoid that, the app also guesses from the source's own bitrate how little the encoder would need at each frame size, and picks the biggest size whose guess fits within 70% of the video bitrate. This only ever makes the frame size bigger, and isn't used in Fastest mode or with a Custom resolution. The guess is rough, so the log shows it next to what the encoder really used.
 
 **Custom resolution.** With the Custom target you can set a width, a height or both (16 to 7680 px). The picture is scaled to fit inside that size and keeps its shape, so nothing is stretched, cropped or given bars. With one side set the other follows. With neither set the size is picked automatically as above. When you set a size the automatic pick is skipped, and the size limit only steers the bitrate.
+
+**Maximum resolution.** On a board target the output is never wider or taller than 2048 px, so a very wide or very tall video is scaled down further than the 1080p rule alone would take it (a 2560×1080 clip comes out at 2048×864). The figure is the one in the `/wsg/` notice, applied to every board. A shape so wide or tall that it can't meet both the board's minimum and the maximum (on `/hr/`, wider or taller than about 2:1) isn't converted: the card says so, and you can crop it in the editor or use Custom. In Audio Mode the picture is fitted inside the frame with bars instead. A Custom resolution ignores both limits.
 
 If the source is below the board's minimum, it's scaled **up**. The scaling keeps the original aspect ratio and uses even width and height, as the encoder requires. Frame rates above the selected cap are reduced to that cap; lower frame rates are kept as they are. The default cap is 30 fps, with presets for 10, 15, 24 and 60 fps and a custom value from 1 to 120 fps.
 
@@ -182,7 +184,7 @@ The video is encoded twice:
 
 Both passes use the same filters and settings, and each part is cut from the source by seeking to its start. Because the video is being re-encoded anyway, the cuts land on the exact frame. If the card has been edited, the clips are joined by a filter graph that also applies the crop, and a picked thumbnail frame is added in front as the first frame.
 
-**The analysis is reused.** Pass 1 only looks at the picture, so its result doesn't depend on the bitrate being aimed for. The app keeps each analysis as a small file in its private storage, and any later attempt (or any later conversion of the same video at the same size, frame rate, codec and effort) skips straight to pass 2. In Best quality that saves a pass 1 on every retry. Pausing, cancelling or using **Add to pen again** doesn't lose it either. An analysis that was cut short is never used, and one is deleted once no card in the holding pen, the queue or Finished uses that video any more. The log says when pass 1 was skipped.
+**The analysis is reused.** Pass 1 only looks at the picture, so its result doesn't depend on the bitrate being aimed for. The app keeps each analysis as a small file in its private storage, and any later attempt (or any later conversion of the same video at the same size, frame rate, codec and effort) skips straight to pass 2. In Best quality that saves a pass 1 on every retry. Pausing, cancelling or using **Add to pen** doesn't lose it either. An analysis that was cut short is never used, and one is deleted once no card in the holding pen, the queue or Finished uses that video any more. The log says when pass 1 was skipped.
 
 The encoder settings depend on what you chose:
 
@@ -213,7 +215,7 @@ If audio is kept, it's encoded as Vorbis during pass 2 at the sound quality you 
 
 ### 7. Checking the size and retrying
 
-After pass 2, the app measures the real file. If it's within the limit, it's done. If it's over, the budget is scaled down in proportion (aiming for 97.5% of the limit, a little lower than the first attempt, since the encoder has just shown it overshoots) and the clip is encoded again, up to 4 attempts in total. In practice the first attempt nearly always fits. The log shows, for each attempt, what was asked for against what came out and the encoder's final quantiser.
+After pass 2, the app measures the real file. If it's within the limit, it's done. If it's over, the budget is scaled down in proportion (aiming for 97.5% of the limit, a little lower than the first attempt, since the encoder has just shown it overshoots) and the clip is encoded again, up to 4 attempts in total. In practice the first attempt nearly always fits. The log shows, for each attempt, what was asked for against what came out and the encoder's final quantiser. On a retry the time message comes from the attempt before it, not the general guess: for example "The previous over-sized attempt took 6 min 12 s, so this one will probably take about the same". That figure is the encoding step, the part a retry repeats, and the first-pass analysis is reused.
 
 The proportional retry can't tell whether the video or the audio overshot. So if audio is on, the retry uses the audio's real size (measured before the first attempt, see step 3), works out how the video encoder actually responded to its bitrate, and gives the video exactly what's left of the limit. If it still doesn't fit after 4 tries, the app says so.
 
@@ -351,7 +353,7 @@ The rules are a snapshot from October 2026 and are built into the app (the `TARG
 
 *Not necessarily in order.*
 - Improved title
-- Automatic board minimum resolution handling
+- Automatic board minimum and maximum resolution handling
 - Audio stream remover
 - Clean up text and warnings
 - Wizard style work flow for the truly clueless

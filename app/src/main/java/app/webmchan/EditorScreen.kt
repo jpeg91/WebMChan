@@ -479,7 +479,16 @@ private fun EditorContent(item: QueueItem, src: SourceInfo, onClose: () -> Unit)
                     P5Tag(bracket.label, if (bracket.poor) P5.Amber else P5.White)
                 }
             }
-            if ((live.minWidth > 0 || live.minHeight > 0) && (effective.width < live.minWidth || effective.height < live.minHeight)) {
+            val sizeClash = !live.hasCustomSize && SizeLimits.conflicts(
+                effective.width, effective.height, live.minWidth, live.minHeight, live.maxWidth, live.maxHeight,
+            )
+            if (sizeClash) {
+                Text(
+                    SizeLimits.conflictMessage(live.minWidth, live.minHeight, live.maxWidth, live.maxHeight),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            } else if ((live.minWidth > 0 || live.minHeight > 0) && (effective.width < live.minWidth || effective.height < live.minHeight)) {
                 Text(
                     "Below this target's minimum (${live.minWidth}×${live.minHeight}): it will be scaled up, keeping its aspect ratio.",
                     style = MaterialTheme.typography.bodySmall,

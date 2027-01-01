@@ -169,6 +169,8 @@ object BatchStore {
                     put("audio", it.keepAudio)
                     put("minW", it.minWidth)
                     put("minH", it.minHeight)
+                    put("maxW", it.maxWidth)
+                    put("maxH", it.maxHeight)
                     put("fast", it.fastEncode)
                     put("vp9", it.useVp9)
                     put("fastest", it.fastest)
@@ -269,6 +271,9 @@ object BatchStore {
                         keepAudio = it.getBoolean("audio"),
                         minWidth = it.optInt("minW", 0),
                         minHeight = it.optInt("minH", 0),
+                        // Absent in files saved by older versions: a board target gets the board maximum.
+                        maxWidth = it.optInt("maxW", if (it.optBoolean("custom", false)) 0 else SizeLimits.BOARD_MAX_PX),
+                        maxHeight = it.optInt("maxH", if (it.optBoolean("custom", false)) 0 else SizeLimits.BOARD_MAX_PX),
                         fastEncode = it.optBoolean("fast", false),
                         useVp9 = it.optBoolean("vp9", false),
                         fastest = it.optBoolean("fastest", false),

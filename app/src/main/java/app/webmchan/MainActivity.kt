@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                     // App stays composed underneath, so opening a page doesn't lose the scroll
                     // position or the settings. The pages stack: Menu, then History, Log or About on
                     // top of it (and Advanced on top of About), so back returns to the one before.
-                    P5Background { App(onMenu = { showMenu = true }, onOtherMode = { AccentMode.audio = true }) }
+                    P5Background { App(onMenu = { showMenu = true }, onOtherMode = { AccentMode.audio = true }, onHistory = { showHistory = true }) }
                     // Audio Mode: the same page, adapted, on top of the video one. AccentMode.audio is
                     // both "this screen is showing" and the switch that turns the theme purple (princetheme).
                     if (AccentMode.audio) {
@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
                                 audio = true,
                                 onExitAudio = { AccentMode.audio = false },
                                 onOtherMode = { AccentMode.audio = false },
+                                onHistory = { showHistory = true },
                             )
                         }
                     }
@@ -393,7 +394,7 @@ private fun Thumb(item: QueueItem, onClick: (() -> Unit)?) {
 
 /**
  * The newest live preview picture (see [LivePreview]), or null until the first one exists. Only runs while the
- * card shows it. It looks at the file about twice per preview interval and shows each new picture as soon as it is written
+ * card shows it. It looks at the file a few times a second and shows each new picture as soon as it is written
  * (it only reads and decodes the file when it has changed; the picture is a few KB, written under a temp name and
  * renamed, so it is never half-written). While the app is off screen it does nothing but check now and then, so nothing is spent on a screen nobody sees.
  */
@@ -416,8 +417,9 @@ private fun rememberLiveFrame(): ImageBitmap? {
                     seen = got.first
                     value = got.second
                 }
-                // Pictures come about once per interval: look twice as often as that so each is shown promptly.
-                delay((LivePreview.intervalSec * 500.0).toLong().coerceIn(150L, 1000L))
+                // A picture comes every so many frames, whenever the encoder gets there: look a few times a second
+                // (checking an unchanged file costs next to nothing) so each is shown promptly.
+                delay(300L)
             } else {
                 delay(1000L)
             }
@@ -1000,7 +1002,15 @@ internal fun QueueRow(
                     color = warnColor
                 )
             }
-            if (!isAudio && (minW > 0 || minH > 0) && (i.width < minW || i.height < minH)) {
+            val sizeClash = showControls && !isAudio && !settings.hasCustomSize &&
+                SizeLimits.conflicts(i.width, i.height, minW, minH, settings.maxWidth, settings.maxHeight)
+            if (sizeClash) {
+                Text(
+                    SizeLimits.conflictMessage(minW, minH, settings.maxWidth, settings.maxHeight),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = warnColor
+                )
+            } else if (!isAudio && (minW > 0 || minH > 0) && (i.width < minW || i.height < minH)) {
                 Text(
                     "Below this target's minimum (${minW}×${minH}): it will be scaled up, keeping its aspect ratio.",
                     style = MaterialTheme.typography.bodySmall,
@@ -1187,9 +1197,12 @@ internal fun QueueRow(
                 val minRes = if (shownSettings.minWidth > 0 || shownSettings.minHeight > 0) {
                     "${shownSettings.minWidth}×${shownSettings.minHeight}"
                 } else "none"
+                val maxRes = if (shownSettings.maxWidth > 0 || shownSettings.maxHeight > 0) {
+                    " · max resolution ${shownSettings.maxWidth}×${shownSettings.maxHeight}"
+                } else ""
                 val lengthPart = if (shownSettings.maxDurationSec > 0) "max length ${shownSettings.maxDurationSec} s" else "no length limit"
                 val resPart = customResLabel(shownSettings.customWidth, shownSettings.customHeight)
-                    ?.let { "output size: $it" } ?: "min resolution $minRes"
+                    ?.let { "output size: $it" } ?: "min resolution $minRes$maxRes"
                 Text(
                     "Size limit ${formatLimit(shownSettings.limitBytes)} · $lengthPart · $resPart",
                     style = MaterialTheme.typography.bodySmall
@@ -1214,55 +1227,60 @@ internal fun QueueRow(
             }
         }
 
-        // A finished card's file buttons: Share and Rename, then Delete file and Remove card.
-        // Once the file is gone (deleted here, or outside the app) only Remove card is left.
+        // A finished card's buttons, small and in two rows: what you can do with the video (Share, Rename,
+        // Add to pen) above what takes things away (Delete file, Remove card). Once the file is gone (deleted
+        // here, or outside the app) the file buttons go, and only the Remove button is left.
         if (finishedCard) {
             val saved = item.savedUri
             Column(
-                Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (saved != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        P5Button(
-                            "Share",
-                            onClick = {
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "video/webm"
-                                    putExtra(Intent.EXTRA_STREAM, saved)
-                                    // Explicit ClipData so the read grant reliably reaches the receiving app,
-                                    // whether saved is a MediaStore Uri or a document Uri from the chosen folder.
-                                    clipData = ClipData.newRawUri("webm", saved)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                ctx.startActivity(Intent.createChooser(send, "Share webm"))
-                            },
-                            kind = P5Kind.Secondary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        P5Button(
-                            "Rename",
-                            onClick = {
-                                // Starts from the file's current name, without the .webm ending.
-                                renameText = (OutputStorage.fileName(ctx, saved) ?: "").removeSuffix(".webm")
-                                renameError = null
-                                showRename = true
-                            },
-                            kind = P5Kind.Secondary,
-                            modifier = Modifier.weight(1f),
-                        )
+                if (saved != null || sourceAvailable) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (saved != null) {
+                            P5Button(
+                                "Share",
+                                onClick = {
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "video/webm"
+                                        putExtra(Intent.EXTRA_STREAM, saved)
+                                        // Explicit ClipData so the read grant reliably reaches the receiving app,
+                                        // whether saved is a MediaStore Uri or a document Uri from the chosen folder.
+                                        clipData = ClipData.newRawUri("webm", saved)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    ctx.startActivity(Intent.createChooser(send, "Share webm"))
+                                },
+                                kind = P5Kind.Secondary,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            P5Button(
+                                "Rename",
+                                onClick = {
+                                    // Starts from the file's current name, without the .webm ending.
+                                    renameText = (OutputStorage.fileName(ctx, saved) ?: "").removeSuffix(".webm")
+                                    renameError = null
+                                    showRename = true
+                                },
+                                kind = P5Kind.Secondary,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (sourceAvailable) {
+                            P5Button(
+                                "Add to pen",
+                                onClick = { BatchRunner.addAgain(ctx, item.id) },
+                                kind = P5Kind.Secondary,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
-                if (sourceAvailable) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        P5Button(
-                            "Add to pen again",
-                            onClick = { BatchRunner.addAgain(ctx, item.id) },
-                            kind = P5Kind.Secondary,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                } else {
+                if (!sourceAvailable) {
                     // A shared video's copy is deleted once no queue or Finished card uses it.
                     Text(
                         if (item.uri.scheme == "file") "Shared into app: Source lost"
@@ -1271,7 +1289,7 @@ internal fun QueueRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (saved != null) {
                         P5Button(
                             "Delete file",
@@ -1283,6 +1301,7 @@ internal fun QueueRow(
                                 }
                             },
                             kind = P5Kind.Secondary,
+                            compact = true,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1293,7 +1312,9 @@ internal fun QueueRow(
                             if (AppSettings.get(AppToggle.CONFIRM_DESTRUCTIVE) || battleWarning) showRemove = true else removeCard()
                         },
                         kind = P5Kind.Secondary,
-                        modifier = Modifier.weight(1f),
+                        compact = true,
+                        // The longer History wording gets a little more of the row.
+                        modifier = Modifier.weight(if (inHistory) 1.4f else 1f),
                     )
                 }
             }
@@ -2002,10 +2023,14 @@ private fun BestQualityNoticeDialog(onGotIt: () -> Unit) {
     )
 }
 
-/** The Finished list: converted videos newest first, and Share all. */
+/** How many finished cards the main screen shows (the newest); History has all of them. */
+private const val FINISHED_SHOWN = 8
+
+/** The Finished list: the newest [FINISHED_SHOWN] converted videos, newest first, Share all, and the way to History. */
 @Composable
 private fun FinishedSection(
     finished: List<QueueItem>,
+    onHistory: () -> Unit,
     audio: Boolean,
     busy: Boolean,
     maxDuration: Int,
@@ -2016,8 +2041,15 @@ private fun FinishedSection(
 ) {
     val ctx = LocalContext.current
     // Finished videos land here from the converting section, newest at the top.
+    val shown = finished.takeLast(FINISHED_SHOWN)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        P5SectionTitle(if (finished.isNotEmpty()) "Finished (${finished.size})" else "Finished")
+        P5SectionTitle(
+            when {
+                finished.isEmpty() -> "Finished"
+                shown.size < finished.size -> "Finished (${shown.size} of ${finished.size})"
+                else -> "Finished (${finished.size})"
+            }
+        )
         Spacer(Modifier.weight(1f))
         if (finished.isNotEmpty()) {
             P5Button("Clear finished", onClick = { BatchRunner.clearFinished(audio) }, kind = P5Kind.Secondary)
@@ -2025,9 +2057,11 @@ private fun FinishedSection(
     }
     if (finished.isEmpty()) {
         SectionNote(if (audio) "Converted audio lands here." else "Converted videos land here.", headline = if (audio) "No finished audio yet" else "No finished videos yet")
+        // Finished was cleared, but what was made is still in History.
+        if (BatchRunner.history.isNotEmpty()) HistoryButton(onHistory)
         return
     }
-    finished.asReversed().forEach { item ->
+    shown.asReversed().forEach { item ->
         key(item.id) {
             QueueRow(
                 item = item,
@@ -2041,7 +2075,8 @@ private fun FinishedSection(
             )
         }
     }
-    val savedUris = finished.mapNotNull { it.savedUri }
+    // Share all is for the cards on screen.
+    val savedUris = shown.mapNotNull { it.savedUri }
     if (savedUris.size > 1) {
         P5Button(
             "Share all (${savedUris.size})",
@@ -2060,6 +2095,18 @@ private fun FinishedSection(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+    HistoryButton(onHistory)
+}
+
+/** Under the Finished list: opens the History page, which keeps every conversion. */
+@Composable
+private fun HistoryButton(onHistory: () -> Unit) {
+    P5Button(
+        "Full history (${BatchRunner.history.size})",
+        onClick = onHistory,
+        kind = P5Kind.Secondary,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** The Encoding (Best quality / Quality / Speed / Fastest) and Codec groups of the settings. */
@@ -2156,6 +2203,8 @@ fun App(
     onExitAudio: () -> Unit = {},
     /** Jumps to the other mode's screen (from the "in use" note). */
     onOtherMode: () -> Unit = {},
+    /** Opens the History page (the button under the Finished list). */
+    onHistory: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     if (audio) androidx.activity.compose.BackHandler(onBack = onExitAudio)
@@ -2425,6 +2474,8 @@ fun App(
         audioKbps = audioKbps,
         audioMode = audio,
         titleCardSec = if (audio) AudioFit.CARD_OPTIONS[cardChoice] else 0,
+        maxWidth = target?.maxWidth ?: 0,
+        maxHeight = target?.maxHeight ?: 0,
     )
     // The editor (a page of its own) shows what an edit does to the conversion with these.
     if (!audio) SideEffect { BatchRunner.liveSettings = cardSettings }
@@ -3007,6 +3058,7 @@ fun App(
         // ---- Finished ----
         FinishedSection(
             finished = finished,
+            onHistory = onHistory,
             audio = audio,
             busy = busy,
             maxDuration = maxDuration,
